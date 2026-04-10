@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>一番賞系統 v4.1 - 樂樂老師專屬</title>
+    <style>
+        :root {
+            --bg-color: #f7f3e8;
+            --ticket-w: 6cm;
+            --ticket-h: 4cm;
+            --gap: 1cm;
+            --unit: 4px; 
+            --metal-gray: #A0A0A0;
+            --tear-duration: 0.6s; 
+            /* 暴力加速曲線：起步22%，中間緩，後面極致陡峭 */
+            --tear-timing: cubic-bezier(0.9, 0.1, 0.9, 0.1); 
+        }
+
+        body {
+            font-family: "Microsoft JhengHei", sans-serif;
+            background-color: var(--bg-color);
+            margin: 0; padding: 20px;
+            display: flex; flex-direction: column; align-items: center;
+        }
+
+        .page { display: none; width: 100%; flex-direction: column; align-items: center; }
+        .page.active { display: flex; }
+
+        #draw-container {
+            display: grid;
+            grid-template-columns: repeat(5, var(--ticket-w));
+            grid-gap: var(--gap);
+            justify-content: center;
+            width: fit-content;
+            margin: 0 auto;
+            padding-bottom: 60px;
+        }
+
+        .controls { margin-bottom: 20px; display: flex; gap: 10px; flex-wrap: wrap; }
+        button {
+            padding: 12px 20px; font-size: 16px; cursor: pointer; border: none;
+            border-radius: 8px; background: #2c3e50; color: white; font-weight: bold;
+        }
+        
+        /* 新增代抽按鈕顏色 */
+        .btn-auto { background: #27ae60 !important; }
+        .btn-auto:hover { background: #219150 !important; }
+
+        .ticket { width: var(--ticket-w); height: var(--ticket-h); position: relative; cursor: pointer; }
+        
+        .ticket-base {
+            position: absolute; width: 100%; height: 100%;
+            background-color: #34495e; 
+            background-image: url('https://drive.google.com/thumbnail?id=1S0zgqXubIAUzs9J_7sN_LZpoI8bQQl5c&sz=w1000');
+            background-size: 100% 100%;
+            background-position: center;
+            border-radius: 8px; overflow: hidden;
+            z-index: 1;
+        }
+
+        .base-title {
+            position: absolute; top: calc(var(--unit) * 6); left: calc(var(--unit) * 11);
+            font-size: 8pt; color: white; font-weight: bold; white-space: nowrap;
+        }
+
+        .base-rank {
+            position: absolute; top: calc(50% + (var(--unit) * 3)); left: calc(var(--unit) * 8);
+            transform: translateY(-50%);
+            font-family: "Calibri", sans-serif; font-size: 37pt; font-weight: bold;
+            color: var(--metal-gray); text-shadow: 1px 1px 2px rgba(0,0,0,0.2);
+        }
+
+        .base-prize {
+            position: absolute; top: calc(50% + (var(--unit) * 6.5)); left: calc(50% + (var(--unit) * 4));
+            transform: translate(-50%, -50%);
+            font-size: 10pt; color: var(--metal-gray); text-align: center; 
+            width: 70%; font-weight: bold; text-shadow: 1px 1px 2px rgba(0,0,0,0.4);
+        }
+
+        .ticket-cover {
+            position: absolute; width: 100%; height: 100%;
+            background-color: #e67e22;
+            background-image: url('https://drive.google.com/thumbnail?id=1vRjO6b39F1ErhAPyYpu5knqGuUJN6GZk&sz=w1000');
+            background-size: 100% 100%;
+            background-position: center;
+            border-radius: 8px;
+            display: flex; justify-content: center; align-items: center;
+            z-index: 2;
+            box-shadow: 3px 3px 10px rgba(0,0,0,0.2);
+            clip-path: polygon(0% 0%, 100% 0%, 100% 100%, 0% 100%);
+            transition: clip-path var(--tear-duration) var(--tear-timing), opacity 0.1s ease var(--tear-duration);
+        }
+
+        .ticket.opened .ticket-cover {
+            clip-path: polygon(100% 0%, 100% 0%, 100% 100%, 100% 100%);
+            opacity: 0; pointer-events: none;
+        }
+
+        .cover-number {
+            font-size: 2.4cm; color: white; 
+            font-family: "Arial Rounded MT Bold", sans-serif;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.5);
+            transition: opacity 0.1s ease;
+        }
+        
+        .ticket.opened .cover-number { opacity: 0; }
+
+        #result-page {
+            background: white; padding: 40px; border-radius: 20px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.1); max-width: 900px; margin-top: 20px;
+        }
+        .result-table { width: 100%; border-collapse: collapse; margin-top: 20px; font-size: 18px; }
+        .result-table th, .result-table td { border-bottom: 1px solid #eee; padding: 15px; text-align: center; }
+        .result-table th { background: #f8f9fa; }
+        .rank-badge { font-weight: bold; font-size: 24px; color: #2c3e50; }
+
+        #settings-modal {
+            display: none; position: fixed; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); background: white;
+            padding: 25px; border-radius: 15px; box-shadow: 0 0 60px rgba(0,0,0,0.6);
+            z-index: 100; width: 95%; max-width: 750px; max-height: 90vh; overflow-y: auto;
+        }
+
+        .config-section { background: #f0f0f0; padding: 15px; border-radius: 10px; margin-bottom: 15px; }
+        .footer-credits { position: fixed; bottom: 10px; right: 15px; font-size: 11pt; color: rgba(0,0,0,0.4); font-weight: bold; }
+    </style>
+</head>
+<body>
+
+    <div id="main-draw-page" class="page active">
+        <div class="controls">
+            <button onclick="toggleSettings()">⚙️ 系統設定中心</button>
+            <button onclick="resetDraw()">🔄 重新洗牌</button>
+            <button class="btn-auto" onclick="autoDraw()">🟢 系統代抽</button>
+            <button onclick="switchPage('result-page')" style="background:#d35400">📊 查看完整結果</button>
+        </div>
+        <div id="draw-container"></div>
+    </div>
+
+    <div id="result-page" class="page">
+        <h2 style="margin:0">📊 抽獎結果統計</h2>
+        <div id="total-summary" style="margin:10px 0; font-size:20px; color:#666;"></div>
+        <table class="result-table">
+            <thead>
+                <tr><th>等第</th><th>獎項名稱</th><th>已抽數量</th><th>總數量</th><th>剩餘數量</th></tr>
+            </thead>
+            <tbody id="result-tbody"></tbody>
+        </table>
+        <button onclick="switchPage('main-draw-page')" style="margin-top:30px; background:#2c3e50; padding:15px 40px; font-size:20px;">⬅️ 返回抽獎頁面</button>
+    </div>
+
+    <div id="settings-modal">
+        <h2 style="margin:0 0 15px 0">抽獎配置面板</h2>
+        <div class="config-section">
+            <div style="margin-bottom:10px"><label><b>活動名稱：</b></label><input type="text" id="gameTitle" value="新莊高中 樂樂老師抽獎" style="width:250px; padding:5px;"></div>
+            <div><label><b>總籤數：</b></label><input type="number" id="targetTotal" value="30" style="width:100px; padding:5px;"></div>
+            <div style="display:flex; gap:8px; margin-top:10px;">
+                <button onclick="distribute('even')">⚖️ 平均分配</button>
+                <button onclick="distribute('pyramid')">📐 金字塔分配</button>
+                <button onclick="distribute('random')">🎲 隨機分配</button>
+            </div>
+        </div>
+        <table style="width:100%; text-align:center;">
+            <thead><tr><th>等第</th><th>獎項名稱</th><th>數量</th><th>操作</th></tr></thead>
+            <tbody id="prize-body"></tbody>
+        </table>
+        <button onclick="addRow()" style="background:#27ae60; margin-top:10px; width:100%">＋ 新增等第獎項</button>
+        <button onclick="saveAndApply()" style="background:#2980b9; width:100%; margin-top:20px; height:55px; font-size:20px;">儲存並套用設定</button>
+    </div>
+
+    <div class="footer-credits">v4.1 | 設計者：新莊高中 樂樂老師</div>
+
+    <script>
+        let prizePool = [];
+        let prizeConfig = [];
+        let globalTitle = "新莊高中 樂樂老師抽獎";
+
+        function switchPage(pageId) {
+            document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+            document.getElementById(pageId).classList.add('active');
+            if(pageId === 'result-page') updateResultTable();
+        }
+
+        function toggleSettings() {
+            const modal = document.getElementById('settings-modal');
+            modal.style.display = modal.style.display === 'block' ? 'none' : 'block';
+        }
+
+        function addRow(rank = '', name = '新獎項', count = 0) {
+            const tbody = document.getElementById('prize-body');
+            const rows = tbody.getElementsByTagName('tr');
+            if (rank === '') {
+                if (rows.length === 0) rank = 'A';
+                else {
+                    const lastRank = rows[rows.length - 1].querySelector('.set-rank').value;
+                    rank = String.fromCharCode(lastRank.charCodeAt(0) + 1);
+                }
+            }
+            const tr = document.createElement('tr');
+            tr.innerHTML = `
+                <td><input type="text" class="set-rank" value="${rank}" style="width:40px; text-align:center; font-weight:bold"></td>
+                <td><input type="text" class="set-name" value="${name}" style="width:120px; text-align:center;"></td>
+                <td><input type="number" class="set-count" value="${count}" style="width:60px; text-align:center;"></td>
+                <td><button onclick="this.parentElement.parentElement.remove()" style="background:#c0392b; padding:5px">✕</button></td>
+            `;
+            tbody.appendChild(tr);
+        }
+
+        function distribute(type) {
+            const target = parseInt(document.getElementById('targetTotal').value);
+            const rows = document.querySelectorAll('#prize-body tr');
+            if (rows.length === 0) return;
+            let counts = Array(rows.length).fill(0);
+            if (type === 'even') {
+                let base = Math.floor(target / rows.length);
+                counts = counts.map(() => base);
+                counts[counts.length-1] += (target % rows.length);
+            } else if (type === 'pyramid') {
+                let totalSlots = 0;
+                for(let i=0; i<rows.length; i++) totalSlots += Math.pow(2, i);
+                let unit = target / totalSlots;
+                let sumSoFar = 0;
+                for(let i=0; i < rows.length - 1; i++) {
+                    let val = Math.max(1, Math.round(Math.pow(2, i) * unit));
+                    counts[i] = val;
+                    sumSoFar += val;
+                }
+                counts[rows.length-1] = target - sumSoFar;
+            } else {
+                let remaining = target;
+                for(let i=0; i < rows.length - 1; i++) {
+                    let val = Math.floor(Math.random() * (remaining / (rows.length - i) * 1.5));
+                    counts[i] = val;
+                    remaining -= val;
+                }
+                counts[rows.length-1] = remaining;
+            }
+            document.querySelectorAll('.set-count').forEach((input, i) => input.value = counts[i]);
+        }
+
+        function saveAndApply() {
+            const target = parseInt(document.getElementById('targetTotal').value);
+            const ranks = document.getElementsByClassName('set-rank');
+            const names = document.getElementsByClassName('set-name');
+            const counts = document.getElementsByClassName('set-count');
+            let sum = 0;
+            prizeConfig = [];
+            for (let i = 0; i < ranks.length; i++) {
+                let c = parseInt(counts[i].value);
+                sum += c;
+                prizeConfig.push({ rank: ranks[i].value, name: names[i].value, total: c });
+            }
+            if (sum !== target) { alert(`總數不符！目標：${target}，現計：${sum}`); return; }
+            globalTitle = document.getElementById('gameTitle').value;
+            prizePool = [];
+            prizeConfig.forEach(conf => {
+                for(let j=0; j<conf.total; j++) prizePool.push({ ...conf, opened: false, order: 0 });
+            });
+            prizePool.sort(() => Math.random() - 0.5);
+            renderTickets();
+            toggleSettings();
+        }
+
+        function renderTickets() {
+            const container = document.getElementById('draw-container');
+            container.innerHTML = '';
+            prizePool.forEach((item, index) => {
+                const ticket = document.createElement('div');
+                ticket.className = 'ticket';
+                ticket.id = `ticket-${index}`;
+                ticket.onclick = function() { openTicket(index); };
+                ticket.innerHTML = `
+                    <div class="ticket-base">
+                        <div class="base-title">${globalTitle}</div>
+                        <div class="base-rank">${item.rank}</div>
+                        <div class="base-prize">${item.name}</div>
+                    </div>
+                    <div class="ticket-cover">
+                        <div class="cover-number">${index + 1}</div>
+                    </div>
+                `;
+                container.appendChild(ticket);
+            });
+        }
+
+        function openTicket(index) {
+            const ticketElement = document.getElementById(`ticket-${index}`);
+            if (!ticketElement.classList.contains('opened')) {
+                ticketElement.classList.add('opened');
+                prizePool[index].opened = true;
+            }
+        }
+
+        function autoDraw() {
+            const availableIndices = [];
+            prizePool.forEach((p, idx) => { if(!p.opened) availableIndices.push(idx); });
+            
+            if (availableIndices.length === 0) { alert("籤紙已經全部抽完囉！"); return; }
+            
+            const luckyIndex = availableIndices[Math.floor(Math.random() * availableIndices.length)];
+            const luckyPrize = prizePool[luckyIndex];
+            
+            // 執行自動點擊
+            openTicket(luckyIndex);
+            
+            // 顯示提醒視窗
+            setTimeout(() => {
+                alert(`🎯 系統代抽完畢！\n------------------\n籤紙編號：${luckyIndex + 1} 號\n獎項等第：${luckyPrize.rank} 賞\n獎項名稱：${luckyPrize.name}`);
+            }, 100); 
+        }
+
+        function updateResultTable() {
+            const tbody = document.getElementById('result-tbody');
+            tbody.innerHTML = '';
+            let openedStats = {};
+            prizePool.forEach(p => { if(p.opened) openedStats[p.rank] = (openedStats[p.rank] || 0) + 1; });
+            prizeConfig.sort((a, b) => a.rank.localeCompare(b.rank)).forEach(conf => {
+                let openedCount = openedStats[conf.rank] || 0;
+                tbody.innerHTML += `<tr><td class="rank-badge">${conf.rank}</td><td>${conf.name}</td><td style="color:#e67e22; font-weight:bold;">${openedCount}</td><td>${conf.total}</td><td style="color:#27ae60; font-weight:bold;">${conf.total - openedCount}</td></tr>`;
+            });
+            const totalOpened = prizePool.filter(p => p.opened).length;
+            document.getElementById('total-summary').innerText = `總籤數：${prizePool.length} | 已抽：${totalOpened} | 剩餘：${prizePool.length - totalOpened}`;
+        }
+
+        function resetDraw() {
+            if(confirm("確定重新洗牌？所有抽獎進度將遺失。")) {
+                prizePool.forEach(p => p.opened = false);
+                prizePool.sort(() => Math.random() - 0.5);
+                renderTickets();
+            }
+        }
+
+        addRow('A', '超級特賞', 1);
+        addRow('B', '二等獎', 4);
+        addRow('C', '參加獎', 25);
+        saveAndApply();
+    </script>
+</body>
+</html>
